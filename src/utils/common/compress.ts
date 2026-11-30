@@ -156,17 +156,21 @@ type SharpFormatOptions = NonNullable<Parameters<Sharp['toFormat']>[1]>
 const getSharpFormat = (format: availableConvertFormat | 'svg'): Parameters<Sharp['toFormat']>[0] =>
   format === 'jpg' ? 'jpeg' : format === 'tif' ? 'tiff' : format
 
-/** Builds encoder settings, selecting AV1 compression for HEIF output. */
-function getSharpFormatOptions(format: string, quality: number): SharpFormatOptions {
-  if (format === 'heif') {
-    return {
-      quality,
-      compression: 'av1',
-    }
-  }
-  return {
-    quality,
-    mozjpeg: true,
+/** Builds the options supported by each output encoder. */
+function getSharpFormatOptions(format: availableConvertFormat | 'svg', quality: number): SharpFormatOptions {
+  switch (format) {
+    case 'jpeg':
+    case 'jpg':
+      return { quality, mozjpeg: true }
+    case 'heif':
+      return { quality, compression: 'av1' }
+    case 'png':
+      // Sharp enables palette quantization even at quality 100 if the option is present.
+      return quality < 100 ? { quality, palette: true } : {}
+    case 'gif':
+      return {}
+    default:
+      return { quality }
   }
 }
 
