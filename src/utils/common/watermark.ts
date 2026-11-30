@@ -7,6 +7,7 @@ import TextToSVG from 'text-to-svg'
 
 import type { IBuildInWaterMarkOptions, ILogger } from '../../types'
 import { forceNumber } from './config'
+import { openOrientedImage } from './orientedImage'
 import { timePlaceholders } from './rename'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -111,12 +112,11 @@ async function renderWatermark(
   fileName: string,
   position: Gravity | undefined = options.watermarkPosition,
 ): Promise<Buffer> {
-  const image = sharp(img, { animated: true })
-  const { width: imgWidth = 200, height = 200, pageHeight } = await image.metadata()
-  const imgHeight = pageHeight || height
+  const { image, size, multiPage } = await openOrientedImage(img)
+  const { width: imgWidth, height: imgHeight } = size
   const watermark = await createWatermark(options, defaultFont, imgWidth, imgHeight, fileName)
   const gravity = position || 'southeast'
-  if (!options.isFullScreenWatermark && imgHeight < height) {
+  if (!options.isFullScreenWatermark && multiPage) {
     // Sharp stacks animation frames vertically. Anchor the mark within one frame and repeat it down the stack.
     const { data, info } = await sharp({
       create: { width: imgWidth, height: imgHeight, channels: 4, background: 'transparent' },
@@ -144,6 +144,7 @@ async function createWatermark(
     // Read via Node so Electron can resolve assets stored inside app.asar.
     // libvips opens filename inputs directly and cannot read ASAR virtual paths.
     watermark = await sharp(await readFile(options.watermarkImagePath || defaultWatermarkImagePath))
+      .autoOrient()
       .composite([
         {
           input: Buffer.from([255, 255, 255, opacity]),

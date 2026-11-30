@@ -1,7 +1,8 @@
-import sharp, { type Sharp } from 'sharp'
+import sharp, { type Metadata, type Sharp } from 'sharp'
 
 import type { availableConvertFormat, IBuildInCompressOptions, IBuildInWaterMarkOptions, ILogger } from '../../types'
 import { forceNumber, safeParse } from './config'
+import { openOrientedImage } from './orientedImage'
 
 /** Rejects absent or empty settings and nonpositive numbers before enabling processing operations. */
 const validParam = (...params: any[]): boolean => {
@@ -177,12 +178,11 @@ function getOutputQuality(qualityOption: number | undefined): number {
   return 100
 }
 
-/** Scales both dimensions by the configured percentage when dimensions and percentage are available. */
-async function applyPercentResize(image: Sharp, options: IBuildInCompressOptions): Promise<Sharp> {
-  if (!options.isReSizeByPercent || !validParam(options.reSizePercent)) return image
+type ImageSize = Pick<Metadata, 'width' | 'height'>
 
-  const { width, height } = await image.metadata()
-  if (!width || !height) return image
+/** Scales both displayed dimensions by the configured percentage. */
+function applyPercentResize(image: Sharp, options: IBuildInCompressOptions, { width, height }: ImageSize): Sharp {
+  if (!validParam(options.reSizePercent)) return image
 
   return image.resize(
     Math.max(1, Math.round((width * options.reSizePercent!) / 100)),
@@ -195,8 +195,8 @@ async function applyPercentResize(image: Sharp, options: IBuildInCompressOptions
 }
 
 /** Applies exact dimensions or proportional single-edge resizing with optional enlargement avoidance. */
-async function applyDimensionResize(image: Sharp, options: IBuildInCompressOptions): Promise<Sharp> {
-  if (options.isReSizeByPercent || !options.isReSize) return image
+function applyDimensionResize(image: Sharp, options: IBuildInCompressOptions, { width, height }: ImageSize): Sharp {
+  if (!options.isReSize) return image
 
   const hasHeight = typeof options.reSizeHeight === 'number' && options.reSizeHeight > 0
   const hasWidth = typeof options.reSizeWidth === 'number' && options.reSizeWidth > 0
@@ -211,9 +211,6 @@ async function applyDimensionResize(image: Sharp, options: IBuildInCompressOptio
   const isHeightOnly = hasHeight && (typeof options.reSizeWidth !== 'number' || options.reSizeWidth === 0)
   const isWidthOnly = hasWidth && (typeof options.reSizeHeight !== 'number' || options.reSizeHeight === 0)
   if (!isHeightOnly && !isWidthOnly) return image
-
-  const { width, height } = await image.metadata()
-  if (!width || !height) return image
 
   if (isHeightOnly) {
     const targetEdge = options.longEdgeAsHeight && width > height ? width : height
@@ -238,11 +235,6 @@ async function applyDimensionResize(image: Sharp, options: IBuildInCompressOptio
   return image
 }
 
-/** Chooses percentage resizing before explicit-dimension resizing. */
-async function applyResizeOptions(image: Sharp, options: IBuildInCompressOptions): Promise<Sharp> {
-  return options.isReSizeByPercent ? applyPercentResize(image, options) : applyDimensionResize(image, options)
-}
-
 /** Adds configured rotation, vertical flip, and horizontal flip operations to the Sharp pipeline. */
 function applyTransformOptions(image: Sharp, options: IBuildInCompressOptions): Sharp {
   if (options.isRotate && options.rotateDegree) {
@@ -260,19 +252,19 @@ function applyTransformOptions(image: Sharp, options: IBuildInCompressOptions): 
 }
 
 /** Selects a validated conversion output or preserves the original encodable image format. */
-async function applyOutputFormat(
+function applyOutputFormat(
   image: Sharp,
   options: IBuildInCompressOptions,
   rawFormat: string,
   quality: number,
-): Promise<Sharp> {
+  compression: Metadata['compression'],
+): Sharp {
   if (options.isConvert) {
     const newFormat = getConvertedFormat(options, rawFormat)
     return image.toFormat(getSharpFormat(newFormat), getSharpFormatOptions(newFormat, quality))
   }
 
   if (rawFormat === 'heic' || rawFormat === 'heif') {
-    const { compression } = await image.metadata()
     if (!compression) throw new Error('Cannot preserve HEIF format: unknown source codec')
     // Preserve the source codec; unavailable encoders must report a processing failure.
     return image.heif({ quality, compression })
@@ -305,12 +297,13 @@ export async function imageCompress(
     rawFormat = normalizeImageExt(rawFormat)
     if (!imageInputFormatList.includes(rawFormat) || rawFormat === 'gif') return img
     if (rawFormat === 'svg' && !isNeedCompress(options, rawFormat)) return img
-    let image: Sharp = sharp(img, { animated: true })
+    const { image, size, compression } = await openOrientedImage(img)
     const quality = getOutputQuality(options.quality)
-    image = await applyResizeOptions(image, options)
-    image = applyTransformOptions(image, options)
-    image = await applyOutputFormat(image, options, rawFormat, quality)
-    return await image.toBuffer()
+    const resized = options.isReSizeByPercent
+      ? applyPercentResize(image, options, size)
+      : applyDimensionResize(image, options, size)
+    const transformed = applyTransformOptions(resized, options)
+    return await applyOutputFormat(transformed, options, rawFormat, quality, compression).toBuffer()
   } catch (error: any) {
     logger.error(`Image process error: ${error}`)
     // Surface processing failures without returning the original bytes as successful output.
