@@ -1065,6 +1065,9 @@ function stripHeifExif(img: Buffer): Buffer {
   const boxes = parseBmffBoxes(img, 0, img.length)
   if (!boxes) return img
 
+  // Moving media data can invalidate track, fragment, and segment offsets. We only rewrite iloc.
+  if (boxes.some(box => box.type === 'moov' || box.type === 'moof' || box.type === 'sidx')) return img
+
   const metaBox = boxes.find(box => box.type === 'meta')
   if (!metaBox) return img
 
