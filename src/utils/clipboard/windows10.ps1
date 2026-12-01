@@ -34,9 +34,15 @@ function main {
 
 try {
     # For WIN10
-    $file = Get-Clipboard -Format FileDropList
-    if ($null -ne $file) {
-        Convert-Path $file
+    $paths = Get-Clipboard -Format FileDropList -Raw
+    if ($paths.Count -gt 0) {
+        foreach ($filePath in $paths) {
+            if ([IO.File]::Exists($filePath)) {
+                $filePath
+                Exit 1
+            }
+        }
+        "no image"
         Exit 1
     }
 } catch {

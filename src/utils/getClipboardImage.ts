@@ -252,8 +252,8 @@ const getWindowsClipboardText = async (command = 'powershell'): Promise<string> 
   ])
 }
 
-/** Reads text with the platform clipboard helper, selecting Wayland or X11 tools on Linux. */
-const getClipboardText = async (platform: Platform): Promise<string> => {
+/** Reads fallback text on platforms whose extraction script only returns an image path. */
+const getClipboardText = async (platform: Exclude<Platform, 'linux'>): Promise<string> => {
   switch (platform) {
     case 'darwin':
       return await runClipboardTextHelper('osascript', [
@@ -273,12 +273,6 @@ const getClipboardText = async (platform: Platform): Promise<string> => {
       return await getWindowsClipboardText()
     case 'wsl':
       return await getWindowsClipboardText('powershell.exe')
-    case 'linux':
-      if (process.env.XDG_SESSION_TYPE === 'wayland') {
-        return await runClipboardTextHelper('wl-paste', ['--no-newline'])
-      }
-
-      return await runClipboardTextHelper('xclip', ['-selection', 'clipboard', '-o'])
   }
 }
 
@@ -304,16 +298,26 @@ const normalizeClipboardFilePath = async (filePath: string, platform: Platform):
  * Resolves a single pasted clipboard path to an existing local file when image extraction is
  * unavailable.
  */
-const getClipboardTextFilePath = async (platform: Platform): Promise<string | undefined> => {
-  const clipboardText = await getClipboardText(platform)
-  let filePath = getSingleClipboardTextLine(clipboardText)
-
-  if (filePath) {
-    filePath = await normalizeClipboardFilePath(filePath, platform)
+const getClipboardImageFromText = async (clipboardText: string, platform: Platform): Promise<IClipboardImage> => {
+  const line = getSingleClipboardTextLine(clipboardText)
+  let filePath
+  if (line) {
+    const normalized = await normalizeClipboardFilePath(line, platform)
+    if (/^file:/i.test(line)) {
+      // fileURLToPath already decoded this URI. A literal percent escape can be part of the filename.
+      if (isExistingAbsoluteFile(normalized)) filePath = normalized
+    } else {
+      filePath = getExistingClipboardFilePath(normalized)
+    }
   }
-  if (!filePath) return
+  return { imgPath: filePath ?? 'no image', shouldKeepAfterUploading: !!filePath }
+}
 
-  return getExistingClipboardFilePath(filePath)
+/** URI lists use one URI per line and allow comments starting with '#'. */
+const getSingleClipboardUri = (uriList: string): string => {
+  const uris = uriList.split(/\r?\n/).filter(line => line.trim() && !line.startsWith('#'))
+  if (uris.length > 1) throw new Error('Clipboard contains multiple files. Copy one file at a time.')
+  return uris[0] ?? ''
 }
 
 /** Recognizes missing-tool sentinel messages emitted by the Linux clipboard script. */
@@ -327,7 +331,7 @@ const isLinuxClipboardToolMissing = (platform: Platform, imgPath: string): boole
  *
  * @returns The selected path and whether it belongs to the user and must be retained; imgPath may be
  * `no image`.
- * @throws If a helper fails, times out, returns no result, or returns an image path that does not exist.
+ * @throws If a helper fails, times out, returns no result, or produces a missing or empty image file.
  */
 const getClipboardImage = async (ctx: IPicGo): Promise<IClipboardImage> => {
   createImageFolder(ctx)
@@ -377,29 +381,45 @@ const getClipboardImage = async (ctx: IPicGo): Promise<IClipboardImage> => {
     throw new Error('Please install xclip(for x11) or wl-clipboard(for wayland) before run picgo')
   }
 
-  // Windows 10 exits with 1 even on success; Windows and Wayland also use 1 for "no image".
+  if (platform === 'linux' && imgPath === 'unsupported clipboard session') {
+    throw new Error('Cannot determine the Linux clipboard session. Set XDG_SESSION_TYPE to x11 or wayland.')
+  }
+  // Windows 10 exits with 1 even on success; Windows also uses 1 for "no image".
   const legacySuccess =
-    result.exitCode === 1 &&
-    (platform === 'win10' || (imgPath === 'no image' && (platform === 'win32' || platform === 'linux')))
+    result.exitCode === 1 && (platform === 'win10' || (imgPath === 'no image' && platform === 'win32'))
   if (result.exitCode !== 0 && !legacySuccess) throw new Error('Clipboard helper failed')
   if (!imgPath) throw new Error('Clipboard helper returned no result')
 
-  if (imgPath !== 'no image') {
-    imgPath = await normalizeClipboardFilePath(imgPath, platform)
-    imgPath = getExistingClipboardFilePath(imgPath) || imgPath
+  if (platform === 'linux') {
+    if (result.stdout.startsWith('uri-list\n')) {
+      return getClipboardImageFromText(getSingleClipboardUri(result.stdout.slice('uri-list\n'.length)), platform)
+    }
+    if (result.stdout.startsWith('text\n')) {
+      return getClipboardImageFromText(result.stdout.slice('text\n'.length), platform)
+    }
   }
-
   if (imgPath === 'no image') {
-    imgPath = (await getClipboardTextFilePath(platform)) || imgPath
+    if (platform === 'linux') return { imgPath, shouldKeepAfterUploading: false }
+    return getClipboardImageFromText(await getClipboardText(platform), platform)
   }
 
-  // Keep existing user files instead of removing them after uploading.
-  const shouldKeepAfterUploading = path.resolve(imgPath) !== path.resolve(imagePath) && fs.existsSync(imgPath)
-  if (imgPath !== 'no image' && !fs.existsSync(imgPath)) {
-    throw new Error('Clipboard image file does not exist')
+  // Linux returns copied paths above and a bare path only for a generated image.
+  if (platform !== 'linux') {
+    imgPath = await normalizeClipboardFilePath(imgPath, platform)
+    if (path.resolve(imgPath) !== path.resolve(imagePath)) {
+      return isExistingAbsoluteFile(imgPath)
+        ? { imgPath, shouldKeepAfterUploading: true }
+        : { imgPath: 'no image', shouldKeepAfterUploading: false }
+    }
+  }
+  const stat = fs.statSync(imgPath, { throwIfNoEntry: false })
+  if (!stat?.isFile()) throw new Error('Clipboard image file does not exist')
+  if (stat.size === 0) {
+    fs.unlinkSync(imgPath)
+    throw new Error('Clipboard image file is empty')
   }
 
-  return { imgPath, shouldKeepAfterUploading }
+  return { imgPath, shouldKeepAfterUploading: false }
 }
 
 export default getClipboardImage
