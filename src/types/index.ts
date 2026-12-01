@@ -77,6 +77,8 @@ export interface IPluginConfig {
   type: string
   required: boolean
   default?: any
+  /** Converts a saved profile value into the default shown by this field. */
+  normalizeDefault?: (value: unknown) => unknown
   alias?: string
   message?: string
   /** Prompt prefix that may be implemented as a getter to follow language changes. */
@@ -491,6 +493,8 @@ export interface IPicListConfig {
   serverKey?: string
 }
 
+type LskyPermissionValue = 0 | 1 | '0' | '1'
+
 /** 内置lsky 图床配置项 */
 export interface ILskyConfig {
   version: string
@@ -498,7 +502,7 @@ export interface ILskyConfig {
   token?: string
   strategyId: string
   albumId: string
-  permission: IStringKeyMap<string>
+  permission?: LskyPermissionValue | { name?: string; value: LskyPermissionValue } | null
 }
 
 /** 内置aws s3 图床配置项 */

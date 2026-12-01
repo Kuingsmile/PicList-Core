@@ -1,7 +1,7 @@
 import type { Command } from 'commander'
 
 import { IConfigItem, IPicGo, IStringKeyMap } from '../../types'
-import { assertValidConfig } from '../../utils/configPrompts'
+import { assertValidConfig, profileDefault } from '../../utils/configPrompts'
 import { handleSetting } from './setting'
 
 /** Logs profile metadata and non-metadata configuration fields for the config show command. */
@@ -189,7 +189,7 @@ const configCmd = {
 
           const prompts = uploaderPlugin.config(ctx).map(question => ({
             ...question,
-            default: question.name in saved ? saved[question.name] : question.default,
+            default: profileDefault(question, saved),
           }))
           const answer = await ctx.cmd.inquirer.prompt(prompts)
           const config = { ...saved, ...answer }

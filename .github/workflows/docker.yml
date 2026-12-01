@@ -143,7 +143,7 @@ jobs:
           installed_version="$(docker run --rm "$image" node -p "require('/usr/local/lib/node_modules/piclist/package.json').version")"
           test "$installed_version" = "$expected_version"
           test "$(docker run --rm "$image" picgo --version)" = "$expected_version"
-          docker run --rm "$image" node /usr/local/bin/picgo-server --help
+          docker run --rm "$image" picgo-server --help
           docker run --rm "$image" node -e '
             const sharp = require("/usr/local/lib/node_modules/piclist/node_modules/sharp")
             sharp({ create: { width: 32, height: 20, channels: 4, background: "#487abd" } })

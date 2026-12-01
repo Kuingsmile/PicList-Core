@@ -1,6 +1,6 @@
 import type { IConfigItem, IPicGo, IPlugin } from '../../types'
 import { findUploaderConfigByName } from '../../utils/configManager'
-import { assertValidConfig, isEmptyValue, isSecretQuestion } from '../../utils/configPrompts'
+import { assertValidConfig, isEmptyValue, isSecretQuestion, profileDefault } from '../../utils/configPrompts'
 import { uploaderTranslators } from './utils'
 
 /**
@@ -64,7 +64,7 @@ const setupUploader = async (ctx: IPicGo): Promise<void> => {
     return {
       ...question,
       type: secret ? 'password' : question.type,
-      default: secret ? undefined : (existing?.[question.name] ?? question.default),
+      default: secret ? undefined : (profileDefault(question, existing) ?? question.default),
       transformer: secret ? undefined : question.transformer,
       /**
        * Validates a setup answer while replacing provider messages and exceptions with generic

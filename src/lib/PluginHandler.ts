@@ -58,7 +58,7 @@ export class PluginHandler implements IPluginHandler {
       // 1. install remote pacage
       // 2. install local pacage
       const result = await this.execCommand('install', fullNameList, this.ctx.baseDir, options, env)
-      if (!result.code) {
+      if (result.code === 0) {
         // Load installed packages by name, without version suffixes or local source paths.
         for (const item of pkgNameList) {
           await this.ctx.pluginLoader.registerPlugin(item)
@@ -128,7 +128,7 @@ export class PluginHandler implements IPluginHandler {
       // uninstall plugins must use pkgNameList:
       // npm uninstall will use the package.json's name
       const result = await this.execCommand('uninstall', pkgNameList, this.ctx.baseDir, options)
-      if (!result.code) {
+      if (result.code === 0) {
         pkgNameList.forEach((pluginName: string) => {
           this.ctx.pluginLoader.unregisterPlugin(pluginName)
         })
@@ -187,7 +187,7 @@ export class PluginHandler implements IPluginHandler {
       // update plugins must use pkgNameList:
       // npm update will use the package.json's name
       const result = await this.execCommand('update', pkgNameList, this.ctx.baseDir, options, env)
-      if (!result.code) {
+      if (result.code === 0) {
         this.ctx.log.success(this.ctx.i18n.t('PLUGIN_HANDLER_PLUGIN_UPDATE_SUCCESS'))
         this.ctx.emit('updateSuccess', {
           title: this.ctx.i18n.t('PLUGIN_HANDLER_PLUGIN_UPDATE_SUCCESS'),
@@ -232,7 +232,7 @@ export class PluginHandler implements IPluginHandler {
   /**
    * Runs npm in the user plugin directory with effective registry, proxy, and environment settings.
    *
-   * @returns Combined stdout/stderr and exit code; startup failures return code 1.
+   * @returns Combined stdout/stderr and the exit code. Startup failures and signal terminations return code 1.
    */
   private async execCommand(
     cmd: string,
@@ -244,7 +244,7 @@ export class PluginHandler implements IPluginHandler {
     // options first
     const registry = options.registry || this.ctx.getConfig<Undefinable<string>>('settings.registry')
     const proxy = options.proxy || this.ctx.getConfig<Undefinable<string>>('settings.proxy')
-    return await new Promise((resolve: any): void => {
+    return await new Promise<IResult>(resolve => {
       let args = [cmd].concat(modules).concat('--color=always').concat('--save')
       if (registry) {
         args = args.concat(`--registry=${registry}`)
@@ -270,15 +270,21 @@ export class PluginHandler implements IPluginHandler {
           npm.stderr?.pipe(process.stderr)
         }
 
-        npm.on('close', (code: number) => {
-          if (!code) {
-            resolve({ code: 0, data: output })
-          } else {
-            resolve({ code, data: output })
+        let settled = false
+        npm.once('close', (code, signal) => {
+          if (settled) {
+            return
           }
+          settled = true
+          const data = signal ? [output, `npm terminated by signal ${signal}`].filter(Boolean).join('\n') : output
+          resolve({ code: code ?? 1, data })
         })
         // for users who haven't installed node.js
         npm.on('error', (err: Error) => {
+          if (settled) {
+            return
+          }
+          settled = true
           this.ctx.log.error(err)
           this.ctx.log.error('NPM is not installed')
           this.ctx.emit(IBuildInEvent.FAILED, 'NPM is not installed')

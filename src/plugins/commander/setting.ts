@@ -1,6 +1,6 @@
 import { IBuildInListItem, IPicGo, IPluginConfig, IStringKeyMap } from '../../types'
 import { getTreatedCompressOptions, getTreatedWaterMarkOptions } from '../../utils/common/processingOptions'
-import { assertValidConfig, configFieldUpdates } from '../../utils/configPrompts'
+import { assertValidConfig, configFieldUpdates, profileDefault } from '../../utils/configPrompts'
 import compress from '../beforetransformer/compress'
 import skipProcess from '../beforetransformer/skipProcess'
 import watermark from '../beforetransformer/watermark'
@@ -82,7 +82,7 @@ const handleConfig = async (
   if (existingConfig) {
     prompts = prompts.map(question => ({
       ...question,
-      default: question.name in existingConfig ? existingConfig[question.name] : question.default,
+      default: profileDefault(question, existingConfig),
     }))
   }
   const answer = await ctx.cmd.inquirer.prompt(prompts)

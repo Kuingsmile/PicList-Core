@@ -51,6 +51,14 @@ function getLskyMessage(body?: LskyUploadResponse): string | undefined {
   return [body?.message, body?.msg].find(message => typeof message === 'string' && message.trim())
 }
 
+function normalizePermission(permission: unknown): 0 | 1 | undefined {
+  const value = permission && typeof permission === 'object' && 'value' in permission ? permission.value : permission
+  if (value === 0 || value === '0') return 0
+  if (value === 1 || value === '1') return 1
+}
+
+const permissionDefault = (value: unknown) => normalizePermission(value) ?? 0
+
 /** Builds version-specific Lsky multipart fields and authorization, omitting unset V2 options. */
 const postOptions = (options: ILskyConfig, fileName: string | undefined, image: Buffer): any => {
   let host = options.host
@@ -83,10 +91,7 @@ const postOptions = (options: ILskyConfig, fileName: string | undefined, image: 
   }
   const strategyId = options.strategyId
   const albumId = options.albumId
-  let permission: any = options.permission?.value
-  if (permission === undefined) {
-    permission = options.permission
-  }
+  const permission = normalizePermission(options.permission)
   const v2FormData: IV2FORMDATA = {
     file: {
       value: image,
@@ -97,7 +102,6 @@ const postOptions = (options: ILskyConfig, fileName: string | undefined, image: 
     ssl: 'true',
     strategy_id: strategyId,
     album_id: albumId,
-    permission,
   }
   if (!strategyId) {
     delete v2FormData.strategy_id
@@ -105,8 +109,8 @@ const postOptions = (options: ILskyConfig, fileName: string | undefined, image: 
   if (!albumId) {
     delete v2FormData.album_id
   }
-  if (!(permission === 0 || permission === 1)) {
-    delete v2FormData.permission
+  if (permission !== undefined) {
+    v2FormData.permission = permission
   }
 
   const requestAgent = new https.Agent({
@@ -243,7 +247,8 @@ const config = (ctx: IPicGo): IPluginConfig[] => {
     {
       name: 'permission',
       type: 'list',
-      default: userConfig.permission || 'private(default)',
+      default: permissionDefault(userConfig.permission),
+      normalizeDefault: permissionDefault,
       choices: [
         {
           name: 'private(default)',

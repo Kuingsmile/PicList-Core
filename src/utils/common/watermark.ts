@@ -157,6 +157,8 @@ async function createWatermark(
           blend: 'dest-in',
         },
       ])
+      // Preserve fractional alpha through rotation and resizing, including for JPEG and GIF logos.
+      .png()
       .toBuffer()
   } else {
     watermark = text2SVG(

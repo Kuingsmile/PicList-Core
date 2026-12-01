@@ -8,7 +8,7 @@ import { handleSecondUploader } from '../plugins/commander/secondUploader'
 import { handleBuildinModule, handlePlugin } from '../plugins/commander/setting'
 import { savePluginSelection, uploaderTranslators } from '../plugins/commander/utils'
 import type { IConfigItem, IPicGo } from '../types'
-import { assertValidConfig, configFieldUpdates } from '../utils/configPrompts'
+import { assertValidConfig, configFieldUpdates, profileDefault } from '../utils/configPrompts'
 import type { IInquirerQuestion } from '../utils/inquirerShim'
 import { translator } from './i18n'
 import { uploaderReady } from './readiness'
@@ -143,7 +143,7 @@ export function createActions(ctx: IPicGo): TuiAction[] {
     if (!plugin?.config) throw new TuiError('This uploader has no configuration form.')
     const questions = plugin.config(ctx).map(question => ({
       ...question,
-      default: existing && question.name in existing ? existing[question.name] : question.default,
+      default: profileDefault(question, existing),
     }))
     const answer = await ctx.cmd.inquirer.prompt(questions)
     const config = { ...existing, ...answer }

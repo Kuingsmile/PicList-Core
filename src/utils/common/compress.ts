@@ -423,7 +423,7 @@ function stripPngExif(img: Buffer): Buffer {
   return img
 }
 
-/** Drops EXIF chunks and updates the RIFF length, retaining the input if chunk boundaries are invalid. */
+/** Drops EXIF chunks and updates the VP8X flags and RIFF length, retaining the input if chunk boundaries are invalid. */
 function stripWebpExif(img: Buffer): Buffer {
   if (
     img.length < 12 ||
@@ -449,6 +449,10 @@ function stripWebpExif(img: Buffer): Buffer {
 
     if (chunkType === 'EXIF') {
       removed = true
+    } else if (chunkType === 'VP8X' && chunkSize >= 10) {
+      const vp8xChunk = Buffer.from(img.subarray(chunkStart, paddedChunkEnd))
+      vp8xChunk[8] &= ~0x08 // Clear the EXIF feature flag in the first payload byte.
+      chunks.push(vp8xChunk)
     } else {
       chunks.push(img.subarray(chunkStart, paddedChunkEnd))
     }

@@ -38,11 +38,12 @@ COPY --from=build /package/piclist.tgz /tmp/piclist.tgz
 COPY --from=build /build/package.json /tmp/piclist-package.json
 # The frozen production install already contains the platform's full dependency tree, including WebDAV.
 RUN tar --exclude=package/node_modules -xzf /tmp/piclist.tgz -C /usr/local/lib/node_modules/piclist --strip-components=1 \
+    && chmod +x /usr/local/lib/node_modules/piclist/bin/picgo /usr/local/lib/node_modules/piclist/bin/picgo-server \
     && ln -s /usr/local/lib/node_modules/piclist/bin/picgo /usr/local/bin/picgo \
     && ln -s /usr/local/lib/node_modules/piclist/bin/picgo-server /usr/local/bin/picgo-server \
     && node -e "require('node:assert/strict').equal(require('/usr/local/lib/node_modules/piclist/package.json').version, require('/tmp/piclist-package.json').version)" \
     && test "$(picgo --version)" = "$(node -p "require('/tmp/piclist-package.json').version")" \
-    && node /usr/local/bin/picgo-server --help \
+    && picgo-server --help \
     && rm /tmp/piclist.tgz /tmp/piclist-package.json \
     && rm -rf /root/.piclist
 

@@ -1,4 +1,12 @@
+import type { IPluginConfig } from '../types'
 import type { IInquirerQuestion } from './inquirerShim'
+
+/** Resolves a field's default against the profile being edited, which may differ from the active profile. */
+export function profileDefault(question: IPluginConfig, profile?: Record<string, unknown> | null): unknown {
+  if (!profile) return question.default
+  if (question.normalizeDefault) return question.normalizeDefault(profile[question.name])
+  return question.name in profile ? profile[question.name] : question.default
+}
 
 /** Builds a single saveConfig batch for submitted fields, treating each question name as a literal key. */
 export function configFieldUpdates(section: string, answers: Record<string, unknown>): Record<string, unknown> {
