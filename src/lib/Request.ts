@@ -1,5 +1,6 @@
 import https from 'node:https'
 import { URL } from 'node:url'
+import { types } from 'node:util'
 
 import type { AxiosProxyConfig, AxiosRequestConfig, AxiosResponse, RawAxiosHeaders } from 'axios'
 import axios from 'axios'
@@ -52,6 +53,26 @@ function appendFormData(form: FormData, key: string, data: any): void {
   }
 }
 
+function isBinaryResponseType(responseType: AxiosRequestConfig['responseType']): boolean {
+  return responseType === 'arraybuffer' || responseType === 'stream' || responseType === 'blob'
+}
+
+/** Preserve binary bodies, including those supplied by a custom adapter or response transform. */
+function legacyResponseBody({ data, config }: AxiosResponse) {
+  if (
+    typeof data === 'string' ||
+    isBinaryResponseType(config?.responseType) ||
+    types.isAnyArrayBuffer(data) ||
+    ArrayBuffer.isView(data) ||
+    data instanceof Blob ||
+    typeof data?.pipe === 'function' ||
+    data instanceof ReadableStream
+  ) {
+    return data
+  }
+  return JSON.stringify(data)
+}
+
 /**
  * Converts legacy request options into Axios options.
  */
@@ -61,7 +82,7 @@ function requestInterceptor(
 ): AxiosRequestConfig & {
   __isOldOptions?: boolean
 } {
-  let __isOldOptions = typeof options.proxy === 'string'
+  let __isOldOptions = false
   const proxy = normalizeProxy(options.proxy === undefined ? defaultProxy : options.proxy)
   const opt: AxiosRequestConfig<any> & {
     baseUrl?: string
@@ -74,12 +95,12 @@ function requestInterceptor(
   }
   if ('baseUrl' in opt) {
     opt.baseURL ??= opt.baseUrl
-    __isOldOptions ||= opt.baseUrl !== undefined
+    __isOldOptions = opt.baseUrl !== undefined
     delete opt.baseUrl
   }
   if ('json' in options && typeof options.json === 'boolean') {
     __isOldOptions = true
-    if (!options.json) opt.responseType = 'text'
+    if (!options.json && !isBinaryResponseType(opt.responseType)) opt.responseType = 'text'
   }
   if ('formData' in options) {
     const form = new FormData()
@@ -159,8 +180,9 @@ export class Request implements IRequest {
    * metadata.
    * @returns The response body or full response according to the supplied options.
    * @remarks
-   * An explicit json: false preserves the original response text. Failures reject with normalized
-   * request metadata.
+   * A proxy URL leaves Axios response decoding in effect. Legacy options preserve binary bodies
+   * and streams. An explicit json: false preserves the original text for text responses.
+   * Failures reject with normalized request metadata.
    */
   request<
     T,
@@ -219,9 +241,8 @@ export class Request implements IRequest {
       return instance.request<T, IFullResponse<T, U>>(opt) as Promise<IResponse<T, U>>
     } else {
       return instance.request(opt).then(res => {
-        // use old request option format
         if (opt.__isOldOptions && (!('json' in options) || options.json !== true)) {
-          return typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
+          return legacyResponseBody(res)
         }
         return res.data
       }) as Promise<IResponse<T, U>>

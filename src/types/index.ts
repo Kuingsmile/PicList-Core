@@ -144,6 +144,12 @@ interface IRequestOptionsWithJSON {
   json: true
 }
 
+/** A proxy URL keeps Axios JSON decoding when no legacy option selects text. */
+type IProxyOptionsWithJSON<U> =
+  Extract<keyof U, 'baseUrl' | 'json' | 'formData' | 'body' | 'qs'> extends never
+    ? { proxy: string; responseType?: 'json' }
+    : never
+
 interface IRequestOptionsWithResponseTypeArrayBuffer {
   responseType: 'arraybuffer'
 }
@@ -192,7 +198,7 @@ export type IFullResponse<T = any, U = any> = AxiosResponse<T, U> & {
  */
 export type IResponse<T, U> = U extends IRequestOptionsWithFullResponse
   ? IFullResponse<T, U>
-  : U extends IRequestOptionsWithJSON
+  : U extends IRequestOptionsWithJSON | IProxyOptionsWithJSON<U> | { responseType: 'stream' | 'blob' }
     ? T
     : U extends IRequestOptionsWithResponseTypeArrayBuffer
       ? Buffer
