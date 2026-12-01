@@ -495,7 +495,7 @@ export interface IPicListConfig {
 export interface ILskyConfig {
   version: string
   host: string
-  token: string
+  token?: string
   strategyId: string
   albumId: string
   permission: IStringKeyMap<string>

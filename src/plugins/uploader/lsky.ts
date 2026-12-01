@@ -28,6 +28,29 @@ export interface IV2FORMDATA {
   permission?: number
 }
 
+interface LskyUploadResponse {
+  status?: boolean
+  code?: number
+  message?: string
+  msg?: string
+  data?: { url?: string; links?: { url?: string }; key?: string }
+}
+
+function readLskyResponse(raw: unknown): LskyUploadResponse | undefined {
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw)
+    } catch {
+      return
+    }
+  }
+  if (raw && typeof raw === 'object') return raw as LskyUploadResponse
+}
+
+function getLskyMessage(body?: LskyUploadResponse): string | undefined {
+  return [body?.message, body?.msg].find(message => typeof message === 'string' && message.trim())
+}
+
 /** Builds version-specific Lsky multipart fields and authorization, omitting unset V2 options. */
 const postOptions = (options: ILskyConfig, fileName: string | undefined, image: Buffer): any => {
   let host = options.host
@@ -103,35 +126,38 @@ const postOptions = (options: ILskyConfig, fileName: string | undefined, image: 
  * key.
  */
 const handle = async (ctx: IPicGo): Promise<IPicGo> => {
-  const lskyOptions = getAndCheckConfig<ILskyConfig>(ctx, 'picBed.lskyplist', [])
-  for (const img of ctx.output) {
-    if (!img.fileName) continue
-    const imageBuffer = getImageBuffer(img)
-    if (!imageBuffer) continue
-
-    const postConfig = postOptions(lskyOptions, img.fileName, imageBuffer)
-    let body = (await ctx.request({ ...postConfig, onUploadProgress: createUploadProgressCallback(ctx, img) })) as any
-    body = typeof body === 'string' ? JSON.parse(body) : body
+  try {
+    const lskyOptions = getAndCheckConfig<ILskyConfig>(ctx, 'picBed.lskyplist', ['host', 'version'])
     const isV2 = lskyOptions.version === 'V2'
-    const condition = isV2 ? body.status === true : body.code === 200
-    if (condition) {
+    for (const img of ctx.output) {
+      if (!img.fileName) continue
+      const imageBuffer = getImageBuffer(img)
+      if (!imageBuffer) continue
+
+      const response = await ctx.request({
+        ...postOptions(lskyOptions, img.fileName, imageBuffer),
+        onUploadProgress: createUploadProgressCallback(ctx, img),
+      })
+      const body = readLskyResponse(response)
+      const success = isV2 ? body?.status === true : body?.code === 200
+      if (!success) throw new Error(getLskyMessage(body) || ctx.i18n.t('UPLOAD_FAILED'))
+      const data = body?.data
+      const imgUrl = isV2 ? data?.links?.url : data?.url
+      if (typeof imgUrl !== 'string' || !imgUrl.trim()) throw new Error('Lsky did not return an uploaded image URL')
+
       delete img.base64Image
       delete img.buffer
-      img.imgUrl = isV2 ? body.data.links.url : body.data.url
-      if (isV2) {
-        img.hash = body.data.key
-      }
-    } else {
-      ctx.emit(IBuildInEvent.NOTIFICATION, {
-        title: 'upload failed',
-        body: body.message,
-      })
-      throw new Error(body.message)
+      img.imgUrl = imgUrl
+      if (isV2) img.hash = data?.key
+      completeUploadFile(ctx, img)
     }
-
-    if (img.imgUrl) completeUploadFile(ctx, img)
+    return ctx
+  } catch (err: any) {
+    const title = ctx.i18n.t('UPLOAD_FAILED')
+    const reason = getLskyMessage(readLskyResponse(err?.response?.body)) || err?.message || title
+    ctx.emit(IBuildInEvent.NOTIFICATION, { title, body: reason })
+    throw err
   }
-  return ctx
 }
 
 /** Builds the Lsky configuration form using saved values and localized field labels. */
@@ -182,7 +208,7 @@ const config = (ctx: IPicGo): IPluginConfig[] => {
         return ctx.i18n.t('PICBED_LSKY_MESSAGE_TOKEN')
       },
       default: userConfig.token,
-      required: true,
+      required: false,
     },
     {
       name: 'strategyId',

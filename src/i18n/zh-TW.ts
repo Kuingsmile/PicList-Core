@@ -264,7 +264,7 @@ export const ZH_TW: ILocales = {
   PICBED_LSKY_HOST: '設定主機',
   PICBED_LSKY_MESSAGE_HOST: '例如: https://example.com',
   PICBED_LSKY_TOKEN: '設定Token',
-  PICBED_LSKY_MESSAGE_TOKEN: '請輸入Token',
+  PICBED_LSKY_MESSAGE_TOKEN: '如果伺服器允許訪客上傳，可留空',
   PICBED_LSKY_STRATEGY_ID: '設定策略ID',
   PICBED_LSKY_MESSAGE_STRATEGY_ID: '例如1',
   PICBED_LSKY_ALBUM_ID: '設定相冊ID',

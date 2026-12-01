@@ -262,7 +262,7 @@ export const ZH_CN = {
   PICBED_LSKY_HOST: '设定主机',
   PICBED_LSKY_MESSAGE_HOST: '例如: https://example.com',
   PICBED_LSKY_TOKEN: '设定Token',
-  PICBED_LSKY_MESSAGE_TOKEN: '例如: 1234567890',
+  PICBED_LSKY_MESSAGE_TOKEN: '如果服务器允许游客上传，可留空',
   PICBED_LSKY_STRATEGY_ID: '设定策略ID',
   PICBED_LSKY_MESSAGE_STRATEGY_ID: '例如: 1',
   PICBED_LSKY_ALBUM_ID: '设定相册ID',

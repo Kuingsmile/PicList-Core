@@ -263,7 +263,7 @@ export const EN: ILocales = {
   PICBED_LSKY_HOST: 'Set Host',
   PICBED_LSKY_MESSAGE_HOST: 'Ex. https://lsky.co',
   PICBED_LSKY_TOKEN: 'Set Token',
-  PICBED_LSKY_MESSAGE_TOKEN: 'Ex. xxx',
+  PICBED_LSKY_MESSAGE_TOKEN: 'Leave blank for guest uploads if the server allows them',
   PICBED_LSKY_STRATEGY_ID: 'Set Strategy ID',
   PICBED_LSKY_MESSAGE_STRATEGY_ID: 'Ex. 1',
   PICBED_LSKY_ALBUM_ID: 'Set Album ID',
