@@ -1,4 +1,4 @@
-import { ObjectCannedACL } from '@aws-sdk/client-s3'
+import type { ObjectCannedACL, S3Client } from '@aws-sdk/client-s3'
 
 import { IAwsS3PListUserConfig, IPicGo, IPluginConfig } from '../../types'
 import { IBuildInEvent } from '../../utils/enum'
@@ -21,6 +21,7 @@ function formatDisableBucketPrefixToURL(disableBucketPrefixToURL: string | boole
 const handle = async (ctx: IPicGo): Promise<IPicGo> => {
   const awsS3Options: IAwsS3PListUserConfig = ctx.getConfig('picBed.aws-s3-plist')
   if (!awsS3Options) throw new Error("Can't find aws s3 uploader config")
+  let client: S3Client | undefined
   try {
     const disableBucketPrefixToURL = formatDisableBucketPrefixToURL(awsS3Options.disableBucketPrefixToURL)
     let urlPrefix = awsS3Options.urlPrefix
@@ -31,7 +32,7 @@ const handle = async (ctx: IPicGo): Promise<IPicGo> => {
       }
     }
     awsS3Options.uploadPath = formatPathHelper({ path: awsS3Options.uploadPath })
-    const client = uploader.createS3Client(awsS3Options)
+    client = uploader.createS3Client(awsS3Options)
     for (const img of ctx.output) {
       if (!img.fileName) continue
       const task = await uploader.createUploadTask({
@@ -60,6 +61,8 @@ const handle = async (ctx: IPicGo): Promise<IPicGo> => {
       text: '',
     })
     throw err
+  } finally {
+    client?.destroy()
   }
 }
 

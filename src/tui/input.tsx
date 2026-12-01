@@ -1,4 +1,4 @@
-import { Box, Text, useInput, useWindowSize } from 'ink'
+import { Box, Text, useInput, usePaste, useWindowSize } from 'ink'
 import { useState } from 'react'
 import stringWidth from 'string-width'
 
@@ -32,6 +32,13 @@ export function TextField({
   const [position, setPosition] = useState(() => characters(value).length)
   const chars = characters(value)
   const cursor = Math.max(0, Math.min(position, chars.length))
+  const insert = (text: string) => {
+    if (!text) return
+    const beforeCursor = chars.slice(0, cursor).join('') + text
+    onChange(beforeCursor + chars.slice(cursor).join(''))
+    setPosition(characters(beforeCursor).length)
+  }
+  usePaste(insert, { isActive: focus })
   useInput(
     (input, key) => {
       if (key.return) {
@@ -76,9 +83,7 @@ export function TextField({
         onChange([...chars.slice(0, cursor), ...chars.slice(cursor + 1)].join(''))
         return
       }
-      if (!input) return
-      onChange([...chars.slice(0, cursor), input, ...chars.slice(cursor)].join(''))
-      setPosition(cursor + characters(input).length)
+      insert(input)
     },
     { isActive: focus },
   )

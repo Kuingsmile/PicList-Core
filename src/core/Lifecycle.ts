@@ -505,7 +505,7 @@ export class Lifecycle extends EventEmitter {
     return transformedBuffer ? { buffer: transformedBuffer, extension: outputExtension } : undefined
   }
 
-  /** Ensures a font is available for text watermarks and returns undefined if font setup fails. */
+  /** Returns encoded bytes when watermarking succeeds, or undefined when it skips or fails. */
   private async addWatermark(
     fileBuffer: Buffer,
     options: IBuildInWaterMarkOptions,
@@ -523,7 +523,9 @@ export class Lifecycle extends EventEmitter {
     }
 
     ctx.log.info(MESSAGES.WATERMARK)
-    return await imageAddWaterMark(fileBuffer, watermarkOptions, this.ttfPath, ctx.log, fileName)
+    const watermarked = await imageAddWaterMark(fileBuffer, watermarkOptions, this.ttfPath, ctx.log, fileName)
+    // The helper returns its input on failure. Let pending EXIF removal run in that case.
+    return watermarked === fileBuffer ? undefined : watermarked
   }
 
   /** Uses JPEG intermediates only for explicitly requested local HEIC and HEIF conversions. */
