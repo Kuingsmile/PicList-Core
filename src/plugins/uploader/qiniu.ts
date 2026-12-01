@@ -6,7 +6,7 @@ import { IOldReqOptions, IPicGo, IPluginConfig, IQiniuConfig } from '../../types
 import { IBuildInEvent } from '../../utils/enum'
 import { completeUploadFile, createUploadProgressCallback } from '../../utils/uploadProgress'
 import { getAndCheckConfig } from './helper'
-import { buildInUploaderNames, createField, encodePath } from './utils'
+import { buildInUploaderNames, createField, encodePath, formatPathHelper } from './utils'
 
 /** Creates a lazy message getter so configuration help follows the current language. */
 const messageGetter = (ctx: IPicGo, key: Extract<ILocalesKey, `PICBED_QINIU_MESSAGE_${string}`>) => ({
@@ -17,8 +17,8 @@ const messageGetter = (ctx: IPicGo, key: Extract<ILocalesKey, `PICBED_QINIU_MESS
 
 /** Builds a region-specific base64 upload request with a URL-safe encoded object key. */
 function postOptions(options: IQiniuConfig, fileName: string, token: string, imgBase64: string): IOldReqOptions {
-  const area = selectArea(options.area || 'z0')
-  const path = options.path || ''
+  const area = selectArea(options.area)
+  const path = formatPathHelper({ path: options.path })
   const base64FileName = Buffer.from(path + fileName, 'utf-8')
     .toString('base64')
     .replace(/\+/g, '-')
@@ -40,7 +40,7 @@ function selectArea(area: string): string {
 }
 
 /** Creates a bucket-scoped Qiniu upload token using the configured access credentials. */
-function getToken(qiniuOptions: any): string {
+function getToken(qiniuOptions: IQiniuConfig): string {
   const accessKey = qiniuOptions.accessKey
   const secretKey = qiniuOptions.secretKey
   const mac = new qiniu.auth.digest.Mac(accessKey, secretKey)
@@ -53,45 +53,42 @@ function getToken(qiniuOptions: any): string {
 
 /** Uploads base64 image records to Qiniu and constructs public URLs from returned object keys. */
 const handle = async (ctx: IPicGo): Promise<IPicGo> => {
-  const qiniuOptions = getAndCheckConfig<IQiniuConfig>(ctx, 'picBed.qiniu', [])
+  const qiniuOptions = getAndCheckConfig<IQiniuConfig>(ctx, 'picBed.qiniu', [
+    'accessKey',
+    'secretKey',
+    'bucket',
+    'url',
+    'area',
+  ])
+  const baseUrl = qiniuOptions.url.replace(/\/+$/, '')
   try {
     for (const img of ctx.output) {
-      if (!img.fileName) continue
+      const fileName = img.fileName?.replace(/^\/+/, '')
+      if (!fileName) continue
       const base64Image = img.base64Image || (img.buffer ? Buffer.from(img.buffer).toString('base64') : null)
       if (!base64Image) continue
-      const options = postOptions(qiniuOptions, img.fileName, getToken(qiniuOptions), base64Image)
+      const options = postOptions(qiniuOptions, fileName, getToken(qiniuOptions), base64Image)
       const res = await ctx.request({ ...options, onUploadProgress: createUploadProgressCallback(ctx, img) })
       const body = JSON.parse(res)
-      if (body?.key) {
-        delete img.base64Image
-        delete img.buffer
-        const baseUrl = qiniuOptions.url
-        const urlOptions = qiniuOptions.options || ''
-        const encodedKey = (body.key as string).split('/').map(encodePath).join('/')
-        img.imgUrl = `${baseUrl}/${encodedKey}${urlOptions}`
-      } else {
-        ctx.emit(IBuildInEvent.NOTIFICATION, {
-          title: ctx.i18n.t('UPLOAD_FAILED'),
-          body: body.msg,
-        })
+      const key = typeof body?.key === 'string' ? body.key.replace(/^\/+/, '') : ''
+      if (!key) {
         ctx.log.error('qiniu error', body)
-        throw new Error('Upload failed')
+        throw new Error(body?.error || body?.msg || 'Upload failed')
       }
 
-      if (img.imgUrl) completeUploadFile(ctx, img)
+      const encodedKey = key.split('/').map(encodePath).join('/')
+      img.imgUrl = `${baseUrl}/${encodedKey}${qiniuOptions.options || ''}`
+      delete img.base64Image
+      delete img.buffer
+      completeUploadFile(ctx, img)
     }
     return ctx
   } catch (err: any) {
-    if (err.message !== 'Upload failed') {
-      // err.response maybe undefined
-      if (err.response) {
-        const error = err.response.body
-        ctx.emit(IBuildInEvent.NOTIFICATION, {
-          title: ctx.i18n.t('UPLOAD_FAILED'),
-          body: error.error,
-        })
-      }
-    }
+    const error = err?.response?.body?.error
+    ctx.emit(IBuildInEvent.NOTIFICATION, {
+      title: ctx.i18n.t('UPLOAD_FAILED'),
+      body: (typeof error === 'string' && error) || err?.message || ctx.i18n.t('CHECK_SETTINGS_AND_NETWORK'),
+    })
     throw err
   }
 }

@@ -119,7 +119,7 @@ const handle = async (ctx: IPicGo): Promise<IPicGo> => {
 
 /** Emits a localized notification for upload rejection or a parsed Upyun error code. */
 const handleUploadError = (ctx: IPicGo, err: any): void => {
-  const isUploadFailure = err.message === 'Upload failed'
+  const isUploadFailure = err?.message === 'Upload failed'
 
   if (isUploadFailure) {
     ctx.emit(IBuildInEvent.NOTIFICATION, {
@@ -127,8 +127,9 @@ const handleUploadError = (ctx: IPicGo, err: any): void => {
       body: ctx.i18n.t('CHECK_SETTINGS'),
     })
   } else {
-    const errorBody = safeParse<{ code: string }>(err.error)
-    const errorCode = typeof errorBody === 'object' && errorBody ? errorBody.code : errorBody || 'Unknown error'
+    const body = err?.response?.body
+    const errorBody = typeof body === 'string' ? safeParse<{ code?: string | number }>(body) : body
+    const errorCode = errorBody?.code || err?.statusCode || err?.message || 'Unknown error'
 
     ctx.emit(IBuildInEvent.NOTIFICATION, {
       title: ctx.i18n.t('UPLOAD_FAILED'),

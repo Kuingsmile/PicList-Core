@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import mime from 'mime'
 
 import { IOldReqOptionsWithFullResponse, IPicGo, IPluginConfig, ITcyunConfig } from '../../types'
+import { safeParse } from '../../utils/common/config'
 import { IBuildInEvent } from '../../utils/enum'
 import { completeUploadFile, createUploadProgressCallback } from '../../utils/uploadProgress'
 import { getAndCheckConfig, getImageBuffer } from './helper'
@@ -89,14 +90,37 @@ const postOptions = (
   }
 }
 
+/** Reads the provider's error code and message from v4 JSON, v5 XML, or plain text. */
+function getCosErrorReason(ctx: IPicGo, body: unknown): string | undefined {
+  if (typeof body === 'string') {
+    const text = body.trim()
+    if (text.startsWith('{')) {
+      body = safeParse(text)
+    } else if (text.startsWith('<')) {
+      body = {
+        code: /<Code>([^<]+)<\/Code>/.exec(text)?.[1],
+        message: /<Message>([^<]+)<\/Message>/.exec(text)?.[1],
+      }
+    } else {
+      return text || undefined
+    }
+  }
+  if (!body || typeof body !== 'object') return
+  const { code, message, msg } = body as { code?: unknown; message?: unknown; msg?: unknown }
+  const reason = [message, msg].find((value): value is string => typeof value === 'string' && !!value.trim())?.trim()
+  if (typeof code === 'number' || (typeof code === 'string' && code.trim())) {
+    return reason ? `${code}: ${reason}` : ctx.i18n.t('UPLOAD_FAILED_REASON', { code: String(code) })
+  }
+  return reason
+}
+
 /**
  * Uploads through the selected COS API version and constructs download URLs with optional image
  * processing.
  */
 const handle = async (ctx: IPicGo): Promise<IPicGo | boolean> => {
-  const tcYunOptions = getAndCheckConfig<ITcyunConfig>(ctx, 'picBed.tcyun', [])
-
   try {
+    const tcYunOptions = getAndCheckConfig<ITcyunConfig>(ctx, 'picBed.tcyun', [])
     const customUrl = (tcYunOptions.customUrl || '').replace(/\/$/, '')
     const path = formatPathHelper({ path: tcYunOptions.path })
     const webPath = formatPathHelper({ path: tcYunOptions.webPath })
@@ -110,21 +134,16 @@ const handle = async (ctx: IPicGo): Promise<IPicGo | boolean> => {
 
       const signature = generateSignature(tcYunOptions, img.fileName)
       const options = postOptions(tcYunOptions, img.fileName, signature, imageBuffer, ctx.GUI_VERSION || ctx.VERSION)
-      const res = await ctx
-        .request({ ...options, onUploadProgress: createUploadProgressCallback(ctx, img) })
-        .catch((err: Error) => ({
-          statusCode: 400,
-          body: { msg: ctx.i18n.t('AUTH_FAILED'), err },
-        }))
-      const body = useV4 && typeof res.body === 'string' ? JSON.parse(res.body) : res.body
-      if (res.statusCode === 400) {
-        throw body?.err || new Error(body?.msg || body?.message)
+      const res = await ctx.request({ ...options, onUploadProgress: createUploadProgressCallback(ctx, img) })
+      if (res.statusCode >= 400) {
+        throw new Error(getCosErrorReason(ctx, res.body) || `HTTP ${res.statusCode}`)
       }
+      const body = useV4 && typeof res.body === 'string' ? JSON.parse(res.body) : res.body
       const optionUrl = tcYunOptions.options || ''
       const slim = !!tcYunOptions.slim
       delete img.base64Image
       delete img.buffer
-      if (useV4 && body.message === 'SUCCESS') {
+      if (useV4 && body?.message === 'SUCCESS') {
         img.imgUrl = customUrl
           ? `${customUrl}/${encodePath(`${webPath || path}${img.fileName}`)}${optionUrl}`
           : `${body.data.source_url}${optionUrl}`
@@ -136,7 +155,7 @@ const handle = async (ctx: IPicGo): Promise<IPicGo | boolean> => {
           img.imgUrl = `https://${tcYunOptions.bucket}.${endpoint}/${encodePath(`${path}${img.fileName}`)}${optionUrl}`
         }
       } else {
-        throw new Error(body?.msg || 'Upload failed')
+        throw new Error(getCosErrorReason(ctx, body) || ctx.i18n.t('CHECK_SETTINGS_AND_NETWORK'))
       }
 
       if (slim) {
@@ -147,18 +166,16 @@ const handle = async (ctx: IPicGo): Promise<IPicGo | boolean> => {
     }
     return ctx
   } catch (err: any) {
-    if ((!tcYunOptions.version || tcYunOptions.version === 'v4') && err.error) {
-      try {
-        const body = JSON.parse(err.error)
-        ctx.emit(IBuildInEvent.NOTIFICATION, {
-          title: ctx.i18n.t('UPLOAD_FAILED'),
-          body: ctx.i18n.t('UPLOAD_FAILED_REASON', { code: body.code }),
-          text: 'https://cloud.tencent.com/document/product/436/8432',
-        })
-      } catch (_e) {
-        /* empty */
-      }
-    }
+    const status = err?.response?.statusCode || err?.statusCode
+    const reason =
+      getCosErrorReason(ctx, err?.response?.body) ||
+      (typeof err?.message === 'string' && err.message.trim()) ||
+      (status && `HTTP ${status}`)
+    ctx.emit(IBuildInEvent.NOTIFICATION, {
+      title: ctx.i18n.t('UPLOAD_FAILED'),
+      body: reason || ctx.i18n.t('CHECK_SETTINGS_AND_NETWORK'),
+      text: 'https://cloud.tencent.com/document/product/436/8432',
+    })
     throw err
   }
 }
