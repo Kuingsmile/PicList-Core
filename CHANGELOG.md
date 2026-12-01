@@ -1,3 +1,19 @@
+# :tada: 3.2.0 (2026-12-01)
+
+### :sparkles: Features
+
+* allow lskypro token to be empty for guest upload ([be90ebc](https://github.com/Kuingsmile/PicList-Core/commit/be90ebc))
+* optimize error handling of upyun,qiniu and tcyun ([4f799c6](https://github.com/Kuingsmile/PicList-Core/commit/4f799c6))
+
+### :bug: Bug Fixes
+
+* fix clipboard scripts issue on linux and windows ([f933514](https://github.com/Kuingsmile/PicList-Core/commit/f933514))
+* fix exif remove,s3 memory leak and tui text paste issues ([67b3f85](https://github.com/Kuingsmile/PicList-Core/commit/67b3f85))
+* fix plugin install and lsky configure ([c10d68e](https://github.com/Kuingsmile/PicList-Core/commit/c10d68e))
+* honor EXIF orientation when resizing and watermarking images ([ba22b67](https://github.com/Kuingsmile/PicList-Core/commit/ba22b67))
+* optimize stripheifexif for animated avif ([f7b2855](https://github.com/Kuingsmile/PicList-Core/commit/f7b2855))
+* png processing at quality 100 triggers 256-color palette quantization ([0b8ad85](https://github.com/Kuingsmile/PicList-Core/commit/0b8ad85))
+* request corrupts buffer response in to json if legacy fields ([cf9df2a](https://github.com/Kuingsmile/PicList-Core/commit/cf9df2a))
 ## :tada: 3.1.2 (2026-11-23)
 
 ### :sparkles: Features
